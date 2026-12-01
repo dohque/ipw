@@ -14,3 +14,19 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
       - run: cargo +1.100.1 test --locked
+      - name: Sample password quality (advisory)
+        continue-on-error: true
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y passwdqc
+          cargo +1.100.1 build --locked
+
+          passed=0
+          for ((sample = 0; sample < 100; sample++)); do
+            password=$(./target/debug/ipw)
+            if printf '%s\n' "$password" | pwqcheck -1 >/dev/null; then
+              passed=$((passed + 1))
+            fi
+          done
+          printf 'pwqcheck: %d/100 samples passed\n' "$passed"
