@@ -5,9 +5,27 @@ use std::process::ExitCode;
 
 const WORDS: &str = include_str!("../eff-long-wordlist.txt");
 const WORD_COUNT: u64 = 7_772;
+const DIGIT_LAYOUTS: [[usize; 4]; 16] = [
+    [2, 1, 0, 0],
+    [2, 0, 1, 0],
+    [2, 0, 0, 1],
+    [1, 2, 0, 0],
+    [0, 2, 1, 0],
+    [0, 2, 0, 1],
+    [1, 0, 2, 0],
+    [0, 1, 2, 0],
+    [0, 0, 2, 1],
+    [1, 0, 0, 2],
+    [0, 1, 0, 2],
+    [0, 0, 1, 2],
+    [1, 1, 1, 0],
+    [1, 1, 0, 1],
+    [1, 0, 1, 1],
+    [0, 1, 1, 1],
+];
 
 fn main() -> ExitCode {
-    let password = match generate_password(pick_word) {
+    let password = match generate_password(pick_word, getrandom::u32) {
         Ok(password) => password,
         Err(error) => {
             eprintln!("ipw: could not get random bytes: {error}");
@@ -20,9 +38,24 @@ fn main() -> ExitCode {
 
 fn generate_password(
     mut pick: impl FnMut() -> Result<&'static str, getrandom::Error>,
+    mut draw: impl FnMut() -> Result<u32, getrandom::Error>,
 ) -> Result<String, getrandom::Error> {
     let words = [pick()?, pick()?, pick()?];
-    Ok(render_password(&words))
+    let layout = DIGIT_LAYOUTS[sample_index(DIGIT_LAYOUTS.len() as u64, &mut draw)?];
+    let mut digits = String::with_capacity(3);
+    for _ in 0..3 {
+        digits.push(char::from(b'0' + sample_index(10, &mut draw)? as u8));
+    }
+
+    let mut remaining = digits.as_str();
+    let groups = layout.map(|count| {
+        let (group, rest) = remaining.split_at(count);
+        remaining = rest;
+        group
+    });
+    Ok(render_password(&[
+        groups[0], words[0], groups[1], words[1], groups[2], words[2], groups[3],
+    ]))
 }
 
 fn pick_word() -> Result<&'static str, getrandom::Error> {
@@ -30,19 +63,26 @@ fn pick_word() -> Result<&'static str, getrandom::Error> {
 }
 
 fn pick_word_with(
-    mut draw: impl FnMut() -> Result<u32, getrandom::Error>,
+    draw: impl FnMut() -> Result<u32, getrandom::Error>,
 ) -> Result<&'static str, getrandom::Error> {
+    let index = sample_index(WORD_COUNT, draw)?;
+    Ok(WORDS
+        .lines()
+        .nth(index)
+        .expect("embedded dictionary length"))
+}
+
+fn sample_index(
+    count: u64,
+    mut draw: impl FnMut() -> Result<u32, getrandom::Error>,
+) -> Result<usize, getrandom::Error> {
     // Accept only a range that contains the same number of draws for each index.
     let draw_range = u64::from(u32::MAX) + 1;
-    let limit = draw_range - draw_range % WORD_COUNT;
+    let limit = draw_range - draw_range % count;
     loop {
         let value = u64::from(draw()?);
         if value < limit {
-            let index = (value % WORD_COUNT) as usize;
-            return Ok(WORDS
-                .lines()
-                .nth(index)
-                .expect("embedded dictionary length"));
+            return Ok((value % count) as usize);
         }
     }
 }
@@ -53,22 +93,56 @@ fn render_password(components: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{WORD_COUNT, WORDS, generate_password, pick_word, pick_word_with, render_password};
+    use super::{
+        DIGIT_LAYOUTS, WORD_COUNT, WORDS, generate_password, pick_word, pick_word_with,
+        render_password,
+    };
     use std::collections::HashSet;
 
     #[test]
-    fn generated_password_renders_three_picked_words_in_order() {
-        let mut words = ["really", "strong", "password"].into_iter();
-        assert_eq!(
-            generate_password(|| Ok(words.next().unwrap())).unwrap(),
-            "reallystrongpassword"
-        );
+    fn digit_layouts_cover_all_valid_arrangements() {
+        assert_eq!(DIGIT_LAYOUTS.iter().collect::<HashSet<_>>().len(), 16);
+        for layout in DIGIT_LAYOUTS {
+            assert_eq!(layout.iter().sum::<usize>(), 3);
+            assert!(layout.iter().all(|&count| count <= 2));
+        }
+    }
+
+    #[test]
+    fn generated_password_renders_words_and_digits_in_order() {
+        for (layout, expected) in [
+            (1, "70reallystrong4password"),
+            (10, "really7strongpassword04"),
+            (12, "7really0strong4password"),
+        ] {
+            let mut words = ["really", "strong", "password"].into_iter();
+            let mut draws = [layout, 7, 0, 4].into_iter();
+            let password =
+                generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
+            assert_eq!(password.unwrap(), expected);
+            assert_eq!(words.next(), None);
+            assert_eq!(draws.next(), None);
+        }
     }
 
     #[test]
     fn generation_propagates_word_selection_error() {
         let error = getrandom::Error::UNSUPPORTED;
-        assert_eq!(generate_password(|| Err(error)), Err(error));
+        assert_eq!(
+            generate_password(|| Err(error), || unreachable!()),
+            Err(error)
+        );
+    }
+
+    #[test]
+    fn digit_sampling_retries_and_propagates_errors() {
+        let error = getrandom::Error::UNSUPPORTED;
+        let mut draws = [Ok(0), Ok(u32::MAX), Ok(7), Err(error)].into_iter();
+        assert_eq!(
+            generate_password(|| Ok("really"), || draws.next().unwrap()),
+            Err(error)
+        );
+        assert_eq!(draws.next(), None);
     }
 
     #[test]
@@ -81,6 +155,15 @@ mod tests {
             words.len()
         );
         assert!(words.iter().all(|word| is_lowercase_word(word)));
+    }
+
+    #[test]
+    fn dictionary_is_prefix_free() {
+        let mut words: Vec<_> = WORDS.lines().collect();
+        words.sort_unstable();
+        for pair in words.windows(2) {
+            assert!(!pair[1].starts_with(pair[0]), "{:?}", pair);
+        }
     }
 
     #[test]

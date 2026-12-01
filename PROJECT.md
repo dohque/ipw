@@ -60,7 +60,7 @@ Use Rust and Cargo. One package should expose a reusable library and a native CL
 
 The initial library interface is conceptually `ipw::generate() -> Result<String, GenerateError>`. The library owns the policy, embedded dictionary, and secure randomness. The CLI owns argument handling, stdout, stderr, and exit status. Clipboard handling, storage, accounts, networking, and application lifecycle stay outside the core. Keep policy configuration internal.
 
-The current Rust prototype concatenates three independently selected words from the filtered EFF Long Wordlist. The initial milestone is a reusable library and native CLI implementing the evaluated hybrid policy. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
+The current Rust prototype picks three words independently from the filtered EFF Long Wordlist and adds three random digits in the four gaps around the words. It chooses uniformly among 16 layouts that allow at most two consecutive digits. With 7,772 prefix-free words, this gives about 52.74 bits of min-entropy. The initial milestone is a reusable library and native CLI implementing the evaluated hybrid policy. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
 
 ## Verification
 
