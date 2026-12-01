@@ -58,8 +58,15 @@ fn generate_password(
             *group = ["-", "_"][sample_index(2, &mut draw)?];
         }
     }
+    let case_mask = sample_index(7, &mut draw)? + 1;
+    let mut words = words.map(str::to_owned);
+    for (index, word) in words.iter_mut().enumerate() {
+        if case_mask & (1 << index) != 0 {
+            word[..1].make_ascii_uppercase();
+        }
+    }
     Ok(render_password(&[
-        groups[0], words[0], groups[1], words[1], groups[2], words[2], groups[3],
+        groups[0], &words[0], groups[1], &words[1], groups[2], &words[2], groups[3],
     ]))
 }
 
@@ -116,21 +123,53 @@ mod tests {
     #[test]
     fn generated_password_fills_only_empty_word_boundaries() {
         for (layout, separators, expected) in [
-            (2, &[0, 1][..], "70really-strong_password4"),
-            (1, &[1][..], "70really_strong4password"),
-            (10, &[0][..], "really7strong-password04"),
-            (12, &[][..], "7really0strong4password"),
+            (2, &[0, 1][..], "70Really-strong_password4"),
+            (1, &[1][..], "70Really_strong4password"),
+            (10, &[0][..], "Really7strong-password04"),
+            (12, &[][..], "7Really0strong4password"),
         ] {
             let mut words = ["really", "strong", "password"].into_iter();
             let mut draws = [layout, 7, 0, 4]
                 .into_iter()
-                .chain(separators.iter().copied());
+                .chain(separators.iter().copied())
+                .chain([0]);
             let password =
                 generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
             assert_eq!(password.unwrap(), expected);
             assert_eq!(words.next(), None);
             assert_eq!(draws.next(), None);
         }
+    }
+
+    #[test]
+    fn generation_can_capitalize_every_nonempty_subset() {
+        for (draw, expected) in [
+            (0, "7Really0strong4password"),
+            (1, "7really0Strong4password"),
+            (2, "7Really0Strong4password"),
+            (3, "7really0strong4Password"),
+            (4, "7Really0strong4Password"),
+            (5, "7really0Strong4Password"),
+            (6, "7Really0Strong4Password"),
+        ] {
+            let mut words = ["really", "strong", "password"].into_iter();
+            let mut draws = [12, 7, 0, 4, draw].into_iter();
+            let password =
+                generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
+            assert_eq!(password.unwrap(), expected);
+            assert_eq!(draws.next(), None);
+        }
+    }
+
+    #[test]
+    fn capitalization_sampling_propagates_errors() {
+        let error = getrandom::Error::UNSUPPORTED;
+        let mut draws = [Ok(12), Ok(7), Ok(0), Ok(4), Err(error)].into_iter();
+        assert_eq!(
+            generate_password(|| Ok("really"), || draws.next().unwrap()),
+            Err(error)
+        );
+        assert_eq!(draws.next(), None);
     }
 
     #[test]

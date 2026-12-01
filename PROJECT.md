@@ -60,7 +60,7 @@ Use Rust and Cargo. One package should expose a reusable library and a native CL
 
 The initial library interface is conceptually `ipw::generate() -> Result<String, GenerateError>`. The library owns the policy, embedded dictionary, and secure randomness. The CLI owns argument handling, stdout, stderr, and exit status. Clipboard handling, storage, accounts, networking, and application lifecycle stay outside the core. Keep policy configuration internal.
 
-The current Rust prototype picks three words independently from the filtered EFF Long Wordlist and adds three random digits in the four gaps around the words. It chooses uniformly among 16 layouts that allow at most two consecutive digits. Each interior gap without digits independently gets a hyphen or underscore with equal probability. With 7,772 prefix-free words, the prototype has about 52.74 bits of min-entropy because layouts with digits at both word boundaries gain no additional choices. The initial milestone is a reusable library and native CLI implementing the evaluated hybrid policy. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
+The current Rust prototype picks three words independently from the filtered EFF Long Wordlist and adds three random digits in the four gaps around the words. It chooses uniformly among 16 layouts that allow at most two consecutive digits. Each interior gap without digits independently gets a hyphen or underscore with equal probability. It capitalizes the first letter of each word in a uniformly chosen nonempty subset of the three word positions. The 7,772 words, 16 digit layouts, three digits, and seven casing patterns give about 55.55 bits of min-entropy. The initial milestone is a reusable library and native CLI implementing the evaluated hybrid policy. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
 
 ## Verification
 
@@ -69,6 +69,7 @@ The current Rust prototype picks three words independently from the filtered EFF
 - Use deterministic randomness in tests to cover sampling boundaries, rejection paths, and random-source failures. Production uses the OS source.
 - Check entropy assumptions against the actual policy and dictionary. Statistical checks can catch defects, while the entropy analysis establishes the security properties of the distribution.
 - Verify CLI stdout, stderr, and exit status, and measure startup and generation performance. Check policy semantics consistently across supported targets.
+- Require the release password policy to pass `pwqcheck -1`. When release automation is added, make this a blocking check against a deterministic set of passwords that exercises the supported layouts and short-word cases. Keep randomly sampled push checks advisory.
 
 ## Platforms and distribution
 
