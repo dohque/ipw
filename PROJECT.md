@@ -72,7 +72,7 @@ The current Rust prototype concatenates three independently selected words from 
 
 ## Platforms and distribution
 
-Start with an Apple-first native CLI. The intended distribution is a public GitHub repository, a permissive license such as MIT, and Homebrew. Favor reproducible builds where practical. Verify project name availability before distribution.
+Start with an Apple-first native CLI. The project code is licensed under [Apache 2.0](LICENSE). The embedded wordlist is licensed under CC BY 4.0 as documented in [Third-party notices](THIRD_PARTY_NOTICES.md). The intended distribution is a public GitHub repository and Homebrew. Favor reproducible builds where practical. Verify project name availability before distribution.
 
 Longer-term targets include Linux, Windows, iOS, and Android. WebAssembly and native bindings are possible future work. Evaluate Apple’s declarative password rules for compatibility. Direct integration with Apple’s built-in generator depends on an appropriate public API or Apple’s adoption of the library.
 

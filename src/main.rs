@@ -1,3 +1,6 @@
+// Copyright 2026 Ruslan Pilin
+// SPDX-License-Identifier: Apache-2.0
+
 use std::process::ExitCode;
 
 const WORDS: &str = include_str!("../eff-long-wordlist.txt");
