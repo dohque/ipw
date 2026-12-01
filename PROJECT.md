@@ -60,11 +60,19 @@ Use Rust and Cargo. One package should expose a reusable library and a native CL
 
 The initial library interface is conceptually `ipw::generate() -> Result<String, GenerateError>`. The library owns the policy, embedded dictionary, and secure randomness. The CLI owns argument handling, stdout, stderr, and exit status. Clipboard handling, storage, accounts, networking, and application lifecycle stay outside the core. Keep policy configuration internal.
 
-The current Rust prototype picks three words independently from the filtered EFF Long Wordlist and adds three random digits in the four gaps around the words. It chooses uniformly among 16 layouts that allow at most two consecutive digits. Each interior gap without digits independently gets a hyphen or underscore with equal probability. It capitalizes the first letter of each word in a uniformly chosen nonempty subset of the three word positions. The 7,772 words, 16 digit layouts, three digits, and seven casing patterns give about 55.55 bits of min-entropy. The initial milestone is a reusable library and native CLI implementing the evaluated hybrid policy. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
+The Rust CLI generates four independent words from the filtered EFF Long Wordlist, three independent digits, and one uniformly chosen punctuation mark from `!@#_-`. It chooses uniformly among 12 layouts where two word boundaries contain digits and the remaining boundary contains punctuation. The third digit can extend either digit boundary or appear at either end. It capitalizes the first letter of each word in a uniformly chosen nonempty subset of the four word positions. Output spans 16–40 characters and has about 71.47 bits of min-entropy across 7,772 words, 12 layouts, 1,000 digit sequences, five punctuation choices, and 15 casing patterns. The initial milestone also calls for a reusable library. Keep the policy description, dictionary, entropy model, and behavioral test cases portable across implementations.
+
+### Generator cleanup
+
+- Refactor the generator so layout selection and password rendering are easier to follow.
+- Evaluate generating the 12 valid digit layouts from the policy rules in place of the handwritten table. Preserve uniform selection across the layouts.
+- Derive the word count from the embedded dictionary so the sampling range stays in sync with the data.
+- Use the existing deterministic tests to preserve the output format and sampling distribution during the refactor.
 
 ## Verification
 
 - Verify the chosen length rules, including variable lengths, allowed ASCII characters, mixed case, digits, punctuation, and absence of whitespace.
+- Build a compatibility matrix for testing candidate password presets against service policies. Cover accepted punctuation, which symbols satisfy special-character requirements, and length limits.
 - Verify dictionary integrity, including uniqueness, word lengths, and permitted characters.
 - Use deterministic randomness in tests to cover sampling boundaries, rejection paths, and random-source failures. Production uses the OS source.
 - Check entropy assumptions against the actual policy and dictionary. Statistical checks can catch defects, while the entropy analysis establishes the security properties of the distribution.
@@ -78,3 +86,12 @@ Start with an Apple-first native CLI. The project code is licensed under [Apache
 Longer-term targets include Linux, Windows, iOS, and Android. WebAssembly and native bindings are possible future work. Evaluate Apple’s declarative password rules for compatibility. Direct integration with Apple’s built-in generator depends on an appropriate public API or Apple’s adoption of the library.
 
 The initial release excludes password manager features, cloud synchronization, storage, accounts, subscriptions, browser extensions, server-side generation, and configurable password policies.
+
+### Release roadmap
+
+- Write a repository README covering what `ipw` does, how to install and use it, and how to build and test it from source.
+- Create a GitHub Pages site with installation instructions, usage examples, and links to source and releases.
+- Build and test the CLI on Linux and Windows in CI alongside macOS coverage.
+- Create versioned GitHub Releases with tested binaries and release notes. Apply the blocking release checks and include the license and third-party notices with distributed binaries.
+- Publish through Homebrew, starting with a project-maintained tap.
+- Add Ubuntu and Chocolatey packages, then evaluate other package managers.

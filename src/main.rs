@@ -5,23 +5,20 @@ use std::process::ExitCode;
 
 const WORDS: &str = include_str!("../eff-long-wordlist.txt");
 const WORD_COUNT: u64 = 7_772;
-const DIGIT_LAYOUTS: [[usize; 4]; 16] = [
-    [2, 1, 0, 0],
-    [2, 0, 1, 0],
-    [2, 0, 0, 1],
-    [1, 2, 0, 0],
-    [0, 2, 1, 0],
-    [0, 2, 0, 1],
-    [1, 0, 2, 0],
-    [0, 1, 2, 0],
-    [0, 0, 2, 1],
-    [1, 0, 0, 2],
-    [0, 1, 0, 2],
-    [0, 0, 1, 2],
-    [1, 1, 1, 0],
-    [1, 1, 0, 1],
-    [1, 0, 1, 1],
-    [0, 1, 1, 1],
+const PUNCTUATION: [&str; 5] = ["-", "_", "!", "@", "#"];
+const DIGIT_LAYOUTS: [[usize; 5]; 12] = [
+    [0, 0, 1, 1, 1],
+    [0, 0, 1, 2, 0],
+    [0, 0, 2, 1, 0],
+    [0, 1, 0, 1, 1],
+    [0, 1, 0, 2, 0],
+    [0, 1, 1, 0, 1],
+    [0, 1, 2, 0, 0],
+    [0, 2, 0, 1, 0],
+    [0, 2, 1, 0, 0],
+    [1, 0, 1, 1, 0],
+    [1, 1, 0, 1, 0],
+    [1, 1, 1, 0, 0],
 ];
 
 fn main() -> ExitCode {
@@ -40,7 +37,7 @@ fn generate_password(
     mut pick: impl FnMut() -> Result<&'static str, getrandom::Error>,
     mut draw: impl FnMut() -> Result<u32, getrandom::Error>,
 ) -> Result<String, getrandom::Error> {
-    let words = [pick()?, pick()?, pick()?];
+    let words = [pick()?, pick()?, pick()?, pick()?];
     let layout = DIGIT_LAYOUTS[sample_index(DIGIT_LAYOUTS.len() as u64, &mut draw)?];
     let mut digits = String::with_capacity(3);
     for _ in 0..3 {
@@ -53,12 +50,14 @@ fn generate_password(
         remaining = rest;
         group
     });
-    for group in &mut groups[1..3] {
-        if group.is_empty() {
-            *group = ["-", "_"][sample_index(2, &mut draw)?];
-        }
-    }
-    let case_mask = sample_index(7, &mut draw)? + 1;
+    let punctuation_gap = groups[1..4]
+        .iter()
+        .position(|group| group.is_empty())
+        .expect("one empty interior gap")
+        + 1;
+    groups[punctuation_gap] = PUNCTUATION[sample_index(PUNCTUATION.len() as u64, &mut draw)?];
+
+    let case_mask = sample_index(15, &mut draw)? + 1;
     let mut words = words.map(str::to_owned);
     for (index, word) in words.iter_mut().enumerate() {
         if case_mask & (1 << index) != 0 {
@@ -66,7 +65,8 @@ fn generate_password(
         }
     }
     Ok(render_password(&[
-        groups[0], &words[0], groups[1], &words[1], groups[2], &words[2], groups[3],
+        groups[0], &words[0], groups[1], &words[1], groups[2], &words[2], groups[3], &words[3],
+        groups[4],
     ]))
 }
 
@@ -113,50 +113,76 @@ mod tests {
 
     #[test]
     fn digit_layouts_cover_all_valid_arrangements() {
-        assert_eq!(DIGIT_LAYOUTS.iter().collect::<HashSet<_>>().len(), 16);
+        assert_eq!(DIGIT_LAYOUTS.iter().collect::<HashSet<_>>().len(), 12);
         for layout in DIGIT_LAYOUTS {
+            assert_eq!(layout.len(), 5);
+            assert_eq!(layout[1..4].iter().filter(|&&count| count == 0).count(), 1);
             assert_eq!(layout.iter().sum::<usize>(), 3);
             assert!(layout.iter().all(|&count| count <= 2));
         }
     }
 
     #[test]
-    fn generated_password_fills_only_empty_word_boundaries() {
-        for (layout, separators, expected) in [
-            (2, &[0, 1][..], "70Really-strong_password4"),
-            (1, &[1][..], "70Really_strong4password"),
-            (10, &[0][..], "Really7strong-password04"),
-            (12, &[][..], "7Really0strong4password"),
-        ] {
-            let mut words = ["really", "strong", "password"].into_iter();
-            let mut draws = [layout, 7, 0, 4]
-                .into_iter()
-                .chain(separators.iter().copied())
-                .chain([0]);
-            let password =
-                generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
-            assert_eq!(password.unwrap(), expected);
-            assert_eq!(words.next(), None);
-            assert_eq!(draws.next(), None);
+    fn generation_renders_each_layout_and_punctuation_choice() {
+        for (layout, counts) in DIGIT_LAYOUTS.iter().enumerate() {
+            for (draw, punctuation) in [(0, "-"), (1, "_"), (2, "!"), (3, "@"), (4, "#")] {
+                let mut words = ["really", "strong", "random", "password"].into_iter();
+                let mut draws = [layout as u32, 7, 0, 4, draw, 0].into_iter();
+                let password =
+                    generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()))
+                        .unwrap();
+                let mut parts = password.split(|c: char| c.is_ascii_alphabetic());
+                let mut digits = "704";
+                for (index, &count) in counts.iter().enumerate() {
+                    let (group, rest) = digits.split_at(count);
+                    digits = rest;
+                    let expected = if (1..4).contains(&index) && group.is_empty() {
+                        punctuation
+                    } else {
+                        group
+                    };
+                    let actual = if index == 0 {
+                        parts.next().unwrap()
+                    } else {
+                        parts.find(|part| !part.is_empty()).unwrap_or_default()
+                    };
+                    assert_eq!(actual, expected);
+                }
+                assert_eq!(
+                    password
+                        .split(|c: char| !c.is_ascii_alphabetic())
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>(),
+                    ["Really", "strong", "random", "password"]
+                );
+                assert_eq!(password.bytes().filter(u8::is_ascii_digit).count(), 3);
+                assert_eq!(password.matches(['-', '_', '!', '@', '#']).count(), 1);
+                assert_eq!(words.next(), None);
+                assert_eq!(draws.next(), None);
+            }
         }
     }
 
     #[test]
     fn generation_can_capitalize_every_nonempty_subset() {
-        for (draw, expected) in [
-            (0, "7Really0strong4password"),
-            (1, "7really0Strong4password"),
-            (2, "7Really0Strong4password"),
-            (3, "7really0strong4Password"),
-            (4, "7Really0strong4Password"),
-            (5, "7really0Strong4Password"),
-            (6, "7Really0Strong4Password"),
-        ] {
-            let mut words = ["really", "strong", "password"].into_iter();
-            let mut draws = [12, 7, 0, 4, draw].into_iter();
+        for mask in 1..=15 {
+            let fixture = ["really", "strong", "random", "password"];
+            let mut words = fixture.into_iter();
+            let mut draws = [0, 7, 0, 4, 0, mask - 1].into_iter();
             let password =
-                generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
-            assert_eq!(password.unwrap(), expected);
+                generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()))
+                    .unwrap();
+            let actual = password
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .filter(|part| !part.is_empty());
+            let expected = fixture.iter().enumerate().map(|(index, word)| {
+                let mut word = word.to_string();
+                if mask & (1 << index) != 0 {
+                    word[..1].make_ascii_uppercase();
+                }
+                word
+            });
+            assert!(actual.eq(expected), "casing mask {mask}");
             assert_eq!(draws.next(), None);
         }
     }
@@ -164,7 +190,7 @@ mod tests {
     #[test]
     fn capitalization_sampling_propagates_errors() {
         let error = getrandom::Error::UNSUPPORTED;
-        let mut draws = [Ok(12), Ok(7), Ok(0), Ok(4), Err(error)].into_iter();
+        let mut draws = [Ok(0), Ok(7), Ok(0), Ok(4), Ok(0), Err(error)].into_iter();
         assert_eq!(
             generate_password(|| Ok("really"), || draws.next().unwrap()),
             Err(error)
@@ -175,7 +201,7 @@ mod tests {
     #[test]
     fn separator_sampling_propagates_errors() {
         let error = getrandom::Error::UNSUPPORTED;
-        let mut draws = [Ok(2), Ok(7), Ok(0), Ok(4), Ok(0), Err(error)].into_iter();
+        let mut draws = [Ok(0), Ok(7), Ok(0), Ok(4), Err(error)].into_iter();
         assert_eq!(
             generate_password(|| Ok("really"), || draws.next().unwrap()),
             Err(error)
