@@ -48,11 +48,16 @@ fn generate_password(
     }
 
     let mut remaining = digits.as_str();
-    let groups = layout.map(|count| {
+    let mut groups = layout.map(|count| {
         let (group, rest) = remaining.split_at(count);
         remaining = rest;
         group
     });
+    for group in &mut groups[1..3] {
+        if group.is_empty() {
+            *group = ["-", "_"][sample_index(2, &mut draw)?];
+        }
+    }
     Ok(render_password(&[
         groups[0], words[0], groups[1], words[1], groups[2], words[2], groups[3],
     ]))
@@ -109,20 +114,34 @@ mod tests {
     }
 
     #[test]
-    fn generated_password_renders_words_and_digits_in_order() {
-        for (layout, expected) in [
-            (1, "70reallystrong4password"),
-            (10, "really7strongpassword04"),
-            (12, "7really0strong4password"),
+    fn generated_password_fills_only_empty_word_boundaries() {
+        for (layout, separators, expected) in [
+            (2, &[0, 1][..], "70really-strong_password4"),
+            (1, &[1][..], "70really_strong4password"),
+            (10, &[0][..], "really7strong-password04"),
+            (12, &[][..], "7really0strong4password"),
         ] {
             let mut words = ["really", "strong", "password"].into_iter();
-            let mut draws = [layout, 7, 0, 4].into_iter();
+            let mut draws = [layout, 7, 0, 4]
+                .into_iter()
+                .chain(separators.iter().copied());
             let password =
                 generate_password(|| Ok(words.next().unwrap()), || Ok(draws.next().unwrap()));
             assert_eq!(password.unwrap(), expected);
             assert_eq!(words.next(), None);
             assert_eq!(draws.next(), None);
         }
+    }
+
+    #[test]
+    fn separator_sampling_propagates_errors() {
+        let error = getrandom::Error::UNSUPPORTED;
+        let mut draws = [Ok(2), Ok(7), Ok(0), Ok(4), Ok(0), Err(error)].into_iter();
+        assert_eq!(
+            generate_password(|| Ok("really"), || draws.next().unwrap()),
+            Err(error)
+        );
+        assert_eq!(draws.next(), None);
     }
 
     #[test]
